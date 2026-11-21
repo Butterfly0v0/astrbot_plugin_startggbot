@@ -502,7 +502,7 @@ class GGStore:
             self.save_recent_reports(kept)
 
 
-@register("astrbot_plugin_startggbot", "Butterfly0v0", "start.gg对阵查询与自助报分", "0.2.14")
+@register("astrbot_plugin_startggbot", "Butterfly0v0", "start.gg对阵查询与自助报分", "0.2.15")
 class StartGGMatchPlugin(Star):
     def __init__(self, context: Context, config: AstrBotConfig = None):
         super().__init__(context)
@@ -511,6 +511,7 @@ class StartGGMatchPlugin(Star):
         self.store = GGStore()
         self.report_cooldown: Dict[str, int] = {}
         self.session_tournament: Dict[str, str] = {}
+        self._group_card_refreshed_at: Dict[str, int] = {}
 
         cfg = self._merge_config_sources()
         self.token = str(cfg.get("startgg_api_token", "") or "")
@@ -521,6 +522,7 @@ class StartGGMatchPlugin(Star):
         self.report_switch_scope = cfg.get("report_switch_scope", "per_tournament")
         self.report_cooldown_sec = int(cfg.get("report_cooldown_sec", 15))
         self.report_next_set_guard_sec = int(cfg.get("report_next_set_guard_sec", 180))
+        self.group_card_refresh_sec = int(cfg.get("group_card_refresh_sec", 300))
         self.tournaments = self._load_tournaments_from_sources(
             cfg.get("tournaments", [])
         )
@@ -566,6 +568,7 @@ class StartGGMatchPlugin(Star):
             "report_switch_scope": legacy.get("reportSwitchScope", "per_tournament"),
             "report_cooldown_sec": legacy.get("reportCooldownSec", 15),
             "report_next_set_guard_sec": legacy.get("reportNextSetGuardSec", 180),
+            "group_card_refresh_sec": legacy.get("groupCardRefreshSec", 300),
             "admin_qq_ids": legacy.get("admin_qq_ids", legacy.get("private_admin_qq_ids", [])),
             "tournaments": legacy.get("tournaments", []),
         }
@@ -578,6 +581,7 @@ class StartGGMatchPlugin(Star):
                 "report_switch_scope",
                 "report_cooldown_sec",
                 "report_next_set_guard_sec",
+                "group_card_refresh_sec",
                 "admin_qq_ids",
             ):
                 if key in self.config:
@@ -915,6 +919,45 @@ class StartGGMatchPlugin(Star):
                 pass
         return ""
 
+    async def _sender_query_name_fresh(self, event: AstrMessageEvent) -> str:
+        """群名片按群限频向 QQ 重拉。SnowLuma 的 no_cache 会刷新整群成员缓存。"""
+        if self._is_group_message(event) and self.group_card_refresh_sec > 0:
+            fresh = await self._refresh_group_card(event)
+            if fresh:
+                return fresh
+        return self._sender_query_name(event)
+
+    async def _refresh_group_card(self, event: AstrMessageEvent) -> str:
+        group_id = self._group_id(event)
+        user_id = self._sender_id(event)
+        if not group_id or not user_id.isdigit():
+            return ""
+        now = _now_ts()
+        last = self._group_card_refreshed_at.get(group_id, 0)
+        if now - last < self.group_card_refresh_sec:
+            return ""
+        bot = getattr(event, "bot", None)
+        call = getattr(bot, "call_action", None) if bot is not None else None
+        if not callable(call):
+            return ""
+        self._group_card_refreshed_at[group_id] = now
+        try:
+            info = await call(
+                action="get_group_member_info",
+                group_id=int(group_id),
+                user_id=int(user_id),
+                no_cache=True,
+            )
+        except Exception as e:
+            logger.warning("刷新群名片失败 group=%s user=%s: %s", group_id, user_id, e)
+            return ""
+        if not isinstance(info, dict):
+            return ""
+        card = str(info.get("card") or "").strip()
+        if card:
+            return card
+        return str(info.get("nickname") or "").strip()
+
     def _sender_display_name(self, event: AstrMessageEvent) -> str:
         """通用展示名（报分等）：群聊仍优先群名片。"""
         return self._sender_query_name(event)
@@ -1225,7 +1268,7 @@ class StartGGMatchPlugin(Star):
             assert entrant_id is not None and matched_name is not None
             return entrant_id, matched_name, ""
 
-        keyword = self._sender_query_name(event)
+        keyword = await self._sender_query_name_fresh(event)
         if keyword:
             entrant_id, matched_name, err = await self._find_entrant_by_username(
                 client, tournament, keyword

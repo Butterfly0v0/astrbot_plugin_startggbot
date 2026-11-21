@@ -51,6 +51,12 @@
     "default": 15,
     "hint": "同一用户对同一 set 的最短报分间隔"
   },
+  "group_card_refresh_sec": {
+    "description": "群名片刷新间隔（秒）",
+    "type": "int",
+    "default": 300,
+    "hint": "未关联 start.gg 时，按群向 QQ 重拉成员名片，避免 SnowLuma 一直用启动时的旧名片。设为 0 关闭。不要设得太短，频繁拉全群成员可能触发风控"
+  },
   "report_next_set_guard_sec": {
     "description": "报分后保护下一场（秒）",
     "type": "int",

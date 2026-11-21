@@ -4,6 +4,12 @@
 
 格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
+## [v0.2.15] - 2026-11-21
+
+### Added
+
+- 未关联账号时，按群每 5 分钟向 QQ 重拉一次群名片（`group_card_refresh_sec`），避免 SnowLuma 成员缓存一直停在启动时的旧名片
+
 ## [v0.2.14] - 2026-10-24
 
 ### Added
