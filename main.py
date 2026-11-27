@@ -502,7 +502,7 @@ class GGStore:
             self.save_recent_reports(kept)
 
 
-@register("astrbot_plugin_startggbot", "Butterfly0v0", "start.gg对阵查询与自助报分", "0.2.15")
+@register("astrbot_plugin_startggbot", "Butterfly0v0", "start.gg对阵查询与自助报分", "0.2.16")
 class StartGGMatchPlugin(Star):
     def __init__(self, context: Context, config: AstrBotConfig = None):
         super().__init__(context)
@@ -828,6 +828,50 @@ class StartGGMatchPlugin(Star):
             return code
         return None
 
+    def _group_tournament_map(self) -> Dict[str, str]:
+        raw = (self.store.get_settings() or {}).get("group_tournaments") or {}
+        if not isinstance(raw, dict):
+            return {}
+        result: Dict[str, str] = {}
+        for key, value in raw.items():
+            gid = str(key or "").strip()
+            code = str(value or "").strip()
+            if gid and code:
+                result[gid] = code
+        return result
+
+    def _group_tournament_code(self, group_id: Optional[str]) -> Optional[str]:
+        gid = str(group_id or "").strip()
+        if not gid:
+            return None
+        code = self._group_tournament_map().get(gid)
+        if code and code in self.tournaments:
+            return code
+        return None
+
+    def _set_group_tournament(
+        self, group_id: str, code: Optional[str], operator: str
+    ) -> None:
+        gid = str(group_id or "").strip()
+        if not gid:
+            return
+        settings = self.store.get_settings()
+        mapping = settings.get("group_tournaments")
+        if not isinstance(mapping, dict):
+            mapping = {}
+        if code:
+            mapping[gid] = code
+            self.session_tournament[gid] = code
+            self.session_tournament[f"group:{gid}"] = code
+        else:
+            mapping.pop(gid, None)
+            self.session_tournament.pop(gid, None)
+            self.session_tournament.pop(f"group:{gid}", None)
+        settings["group_tournaments"] = mapping
+        settings["updated_at"] = _now_ts()
+        settings["updated_by"] = operator
+        self.store.save_settings(settings)
+
     def _set_global_active_tournament(self, code: str, operator: str) -> None:
         settings = self.store.get_settings()
         settings["active_tournament_code"] = code
@@ -837,10 +881,15 @@ class StartGGMatchPlugin(Star):
 
     def _current_tournament_code(self, event: AstrMessageEvent) -> Optional[str]:
         self._sync_tournaments_from_store()
-        for key in self._collect_session_keys(event):
-            code = self.session_tournament.get(key)
-            if code and code in self.tournaments:
-                return code
+        if self._is_group_message(event):
+            mapped = self._group_tournament_code(self._group_id(event))
+            if mapped:
+                return mapped
+        else:
+            for key in self._collect_session_keys(event):
+                code = self.session_tournament.get(key)
+                if code and code in self.tournaments:
+                    return code
         global_code = self._global_active_tournament_code()
         if global_code:
             return global_code
@@ -2107,6 +2156,18 @@ class StartGGMatchPlugin(Star):
         settings = self.store.get_settings()
         if settings.get("active_tournament_code") == code:
             settings.pop("active_tournament_code", None)
+            changed_settings = True
+        else:
+            changed_settings = False
+        mapping = settings.get("group_tournaments")
+        if isinstance(mapping, dict):
+            stale_groups = [gid for gid, bound in mapping.items() if bound == code]
+            for gid in stale_groups:
+                mapping.pop(gid, None)
+            if stale_groups:
+                settings["group_tournaments"] = mapping
+                changed_settings = True
+        if changed_settings:
             settings["updated_at"] = _now_ts()
             settings["updated_by"] = operator
             self.store.save_settings(settings)
@@ -2305,11 +2366,23 @@ class StartGGMatchPlugin(Star):
                 }
             )
         items.sort(key=lambda x: x["code"])
+        groups = []
+        for gid, bound in sorted(self._group_tournament_map().items()):
+            tour = self.tournaments.get(bound)
+            groups.append(
+                {
+                    "groupId": gid,
+                    "code": bound,
+                    "name": tour.name if tour else "",
+                    "valid": tour is not None,
+                }
+            )
         return json_response(
             {
                 "activeCode": active,
                 "defaultTournament": self.default_tournament,
                 "items": items,
+                "groupTournaments": groups,
             }
         )
 
@@ -2377,6 +2450,46 @@ class StartGGMatchPlugin(Star):
                 "code": code,
                 "name": t.name,
                 "eventId": t.event_id,
+            }
+        )
+
+    async def web_set_group_tournament(self):
+        payload = await request.json(default={})
+        group_id = str(payload.get("group_id") or payload.get("groupId") or "").strip()
+        code = str(payload.get("code") or "").strip()
+        if not group_id.isdigit():
+            return error_response("群号必须是数字。", status_code=400)
+        self._sync_tournaments_from_store()
+        operator = request.username or "webui"
+        if not code:
+            self._set_group_tournament(group_id, None, operator)
+            self.store.append_audit(
+                {
+                    "kind": "clear_group_tournament",
+                    "operator": operator,
+                    "groupId": group_id,
+                    "at": _now_ts(),
+                }
+            )
+            return json_response({"ok": True, "groupId": group_id, "code": ""})
+        if code not in self.tournaments:
+            return error_response(f"未知赛事简码: {code}", status_code=404)
+        self._set_group_tournament(group_id, code, operator)
+        self.store.append_audit(
+            {
+                "kind": "set_group_tournament",
+                "operator": operator,
+                "groupId": group_id,
+                "code": code,
+                "at": _now_ts(),
+            }
+        )
+        return json_response(
+            {
+                "ok": True,
+                "groupId": group_id,
+                "code": code,
+                "name": self.tournaments[code].name,
             }
         )
 
@@ -2844,7 +2957,7 @@ class StartGGMatchPlugin(Star):
             "@机器人 绑定赛事全参 [简码] <名称> <eventId> [phaseGroupId]",
             "@机器人 解绑赛事 <简码>",
             "@机器人 赛事详情 <简码>",
-            "@机器人 切换 <赛事简码>",
+            "@机器人 切换 <赛事简码>（群聊只改本群并记住；私聊改为全局当前赛事）",
             "@机器人 绑定 <entrantId>",
             "@机器人 我在哪（已关联 start.gg 账号时按关联身份查询；否则按群名片/昵称）",
             "@机器人 查询 [用户名]（省略时同上；指定用户名则按名称查询）",
@@ -2935,8 +3048,21 @@ class StartGGMatchPlugin(Star):
         current = self._current_tournament_code(event)
         lines = ["已配置赛事:"]
         for code, t in self.tournaments.items():
-            mark = " (当前)" if code == current else ""
+            mark = " (本群)" if code == current else ""
             lines.append(f"- {code}: {t.name}{mark}")
+        gid = self._group_id(event) if self._is_group_message(event) else None
+        if gid:
+            lines.append(f"本群({gid})使用: {current or '未指定'}")
+        mapping = self._group_tournament_map()
+        if mapping:
+            lines.append("各群赛事:")
+            for group_id, bound in sorted(mapping.items()):
+                tour = self.tournaments.get(bound)
+                name = tour.name if tour else "已失效"
+                mark = " (本群)" if group_id == gid else ""
+                lines.append(f"- {group_id}: {bound} {name}{mark}")
+        else:
+            lines.append("尚未为任何群单独指定赛事，未指定的群使用全局当前赛事。")
         yield event.plain_result("\n".join(lines))
 
     async def _handle_my_owned_tournaments(self, event: AstrMessageEvent, _args: str):
@@ -3012,7 +3138,28 @@ class StartGGMatchPlugin(Star):
             return
         operator = self._sender_id(event)
         self._set_session_tournament(event, code)
-        # 管理页与 TOP8 只读 settings.json，会话内切换必须同步写入全局当前赛事。
+        t = self.tournaments[code]
+        if self._is_group_message(event):
+            gid = self._group_id(event)
+            if not gid:
+                yield event.plain_result("无法识别本群群号，切换未保存。")
+                return
+            self._set_group_tournament(gid, code, operator)
+            self.store.append_audit(
+                {
+                    "kind": "switch_tournament_group",
+                    "operator": operator,
+                    "groupId": gid,
+                    "code": code,
+                    "at": _now_ts(),
+                }
+            )
+            yield event.plain_result(
+                f"本群已切换到赛事: {code} ({t.name})\n"
+                f"eventId: {t.event_id}\n"
+                "只影响本群，重启后仍然有效。其他群和全局当前赛事不变。"
+            )
+            return
         self._set_global_active_tournament(code, operator)
         self.store.append_audit(
             {
@@ -3023,7 +3170,6 @@ class StartGGMatchPlugin(Star):
                 "at": _now_ts(),
             }
         )
-        t = self.tournaments[code]
         yield event.plain_result(
             f"已切换到赛事: {code} ({t.name})\n"
             f"eventId: {t.event_id}\n"

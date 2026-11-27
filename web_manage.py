@@ -23,6 +23,7 @@ def register_web_apis(plugin: "StartGGMatchPlugin") -> None:
         ("tournaments/bind", plugin.web_bind_tournament, ["POST"], "Bind tournament"),
         ("tournaments/unbind", plugin.web_unbind_tournament, ["POST"], "Unbind tournament"),
         ("tournaments/active", plugin.web_set_active_tournament, ["POST"], "Set active tournament"),
+        ("tournaments/groups", plugin.web_set_group_tournament, ["POST"], "Set group tournament"),
         ("account-links", plugin.web_list_account_links, ["GET"], "List account links"),
         ("account-links", plugin.web_add_account_link, ["POST"], "Add account link"),
         ("account-links/remove", plugin.web_delete_account_link_post, ["POST"], "Remove account link"),

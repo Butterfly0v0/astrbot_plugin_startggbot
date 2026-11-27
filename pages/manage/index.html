@@ -10,7 +10,7 @@
     <div class="page">
       <header class="page-header">
         <h1 id="page-title">赛事与账号管理</h1>
-        <p class="subtitle">绑定 / 解绑赛事、切换当前赛事，以及 QQ 与 start.gg 账号关联</p>
+        <p class="subtitle">绑定 / 解绑赛事、指定各群赛事，以及 QQ 与 start.gg 账号关联</p>
       </header>
 
       <section class="card" id="section-tournaments">
@@ -18,10 +18,11 @@
           <h2>已绑定赛事</h2>
           <button type="button" class="btn secondary" id="btn-refresh-tournaments">刷新</button>
         </div>
-        <p class="hint" id="active-tournament-hint">当前赛事：加载中…</p>
+        <p class="hint" id="active-tournament-hint">全局当前赛事：加载中…</p>
+        <p class="hint">全局当前赛事给 TOP8，以及还没有单独指定赛事的群。群内「切换」只改那个群。</p>
 
         <div class="form-block switch-block">
-          <h3>切换当前赛事</h3>
+          <h3>切换全局当前赛事</h3>
           <div class="switch-row">
             <label class="switch-label">
               选择赛事
@@ -29,8 +30,39 @@
                 <option value="">加载中…</option>
               </select>
             </label>
-            <button type="button" class="btn primary" id="btn-set-active-tournament">设为当前赛事</button>
+            <button type="button" class="btn primary" id="btn-set-active-tournament">设为全局当前赛事</button>
           </div>
+        </div>
+
+        <div class="form-block">
+          <h3>各群赛事</h3>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>群号</th>
+                  <th>赛事</th>
+                  <th>操作</th>
+                </tr>
+              </thead>
+              <tbody id="group-tournament-rows">
+                <tr><td colspan="3" class="empty">加载中…</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="form-grid">
+            <label>
+              群号
+              <input type="text" id="group-tournament-id" placeholder="123456789" />
+            </label>
+            <label>
+              赛事
+              <select id="group-tournament-select">
+                <option value="">加载中…</option>
+              </select>
+            </label>
+          </div>
+          <button type="button" class="btn primary" id="btn-set-group-tournament">指定该群赛事</button>
         </div>
 
         <div class="table-wrap">

@@ -21,7 +21,7 @@ AstrBot 插件：查询 [start.gg](https://www.start.gg) 对阵并支持自助�
 
 ## 功能
 
-- 多赛事动态绑定与会话内赛事切换
+- 多赛事动态绑定；每个群单独记住赛事，私聊切换改全局当前赛事
 - 管理员「我的赛事」：查询 API 账号在 start.gg 创建或管理的赛事及 bot 简码
 - 查询我在哪 / 查询 [用户名]（本人查询时：已关联 start.gg 账号按关联身份；未关联则群聊优先用群名片匹配）
 - 管理员通过 start.gg 链接绑定赛事
@@ -32,7 +32,7 @@ AstrBot 插件：查询 [start.gg](https://www.start.gg) 对阵并支持自助�
 - 群聊中 `帮助` / `help` 以合并转发发送指令说明（OneBot v11）
 - 默认映射：聊天平台 `userId` 作为 start.gg `entrantId`；支持手动 `entrantId` 绑定覆盖
 - 报分审计日志
-- **WebUI 管理面板**（插件详情 → `manage`）：赛事绑定/解绑/切换、QQ-start.gg 账号关联与导出
+- **WebUI 管理面板**（插件详情 → `manage`）：赛事绑定/解绑、各群赛事、全局当前赛事、QQ-start.gg 账号关联与导出
 - **@ 机器人触发指令**（群聊）；私聊可直接发送指令文本
 - **与 [astrbot_plugin_top8](https://github.com/Butterfly0v0/astrbot_plugin_top8) 互通**：绑定赛事时写入 start.gg `slug`，TOP8 插件可用同一套赛事简码生成成绩图（需本插件 ≥ v0.2.10）
 
@@ -62,7 +62,7 @@ AstrBot 插件：查询 [start.gg](https://www.start.gg) 对阵并支持自助�
 
 在 AstrBot 插件详情页打开 **manage / 赛事与账号管理**：
 
-- 查看已绑定赛事，绑定新赛事（eventId 或 start.gg 链接），解绑，通过下拉框或列表切换当前赛事
+- 查看已绑定赛事，绑定新赛事（eventId 或 start.gg 链接），解绑，为每个群指定赛事，并切换全局当前赛事
 - 管理 QQ 与 start.gg 账号关联（唯一代码、用户 ID），并导出 TXT / CSV / JSON
 - **数据备份**：更新 AstrBot 或插件前手动备份，支持下载 ZIP 与从历史备份恢复
 
@@ -132,7 +132,7 @@ start.gg 个人主页 URL 中的用户标识，例如：
 - `@机器人 绑定赛事全参 [简码] <名称> <eventId> [phaseGroupId]`
 - `@机器人 解绑赛事 <简码>`
 - `@机器人 赛事详情 <简码>`
-- `@机器人 切换 <赛事简码>`（同时写入全局当前赛事，管理页与 TOP8 会跟着更新）
+- `@机器人 切换 <赛事简码>`（群聊只改本群并记住；私聊改为全局当前赛事，管理页与 TOP8 跟着更新）
 - `@机器人 绑定 <entrantId>`
 - `@机器人 我在哪`
 - `@机器人 查询 [用户名]`（省略时群聊用群名片）
@@ -188,7 +188,7 @@ start.gg 个人主页 URL 中的用户标识，例如：
 - `bindings.json`：手动绑定
 - `tournaments.json`：动态绑定赛事（含 `code` / `name` / `eventId` / `phaseGroupId`；**v0.2.10+** 另存 `slug`，可供 [TOP8 插件](https://github.com/Butterfly0v0/astrbot_plugin_top8) 用简码生图）
 - `account_links.json`：QQ ↔ start.gg 账号关联
-- `settings.json`：全局当前赛事（`active_tournament_code`）。聊天「切换」和管理页「设为当前赛事」都会更新；TOP8 发送裸指令 `TOP8` 时读取此值
+- `settings.json`：全局当前赛事（`active_tournament_code`）和各群赛事（`group_tournaments`）。群内「切换」只写该群；私聊「切换」和管理页「设为全局当前赛事」更新全局值。TOP8 v0.2.1 起，群内裸指令 `TOP8` 读取该群赛事，否则读取全局值
 - `report_switch.json`：报分开关
 - `admin_qq_ids.json`：动态管理员
 - `audit_log.jsonl`：审计日志
@@ -198,7 +198,7 @@ start.gg 个人主页 URL 中的用户标识，例如：
 
 1. 升级本插件至 **v0.2.10+**，安装 [astrbot_plugin_top8](https://github.com/Butterfly0v0/astrbot_plugin_top8)。
 2. 用本插件绑定赛事（链接或 eventId）；新绑定会自动保存 `slug`。旧绑定可重新绑定一次，或由 TOP8 在首次用简码生图时自动补全。
-3. 在 TOP8 中：`TOP8`（当前赛事）/ `TOP8 <简码>` / `TOP8赛事`。
+3. 在 TOP8 中：`TOP8`（群内用本群赛事，否则用全局当前赛事）/ `TOP8 <简码>` / `TOP8赛事`。
 
 两插件共享的是 AstrBot `plugin_data` 下的 JSON 文件，无需额外同步服务。
 

@@ -161,7 +161,7 @@ function renderTournaments(data) {
               ${
                 isActive
                   ? ""
-                  : `<button type="button" class="btn secondary small" data-action="activate" data-code="${escapeHtml(item.code)}">设为当前</button>`
+                  : `<button type="button" class="btn secondary small" data-action="activate" data-code="${escapeHtml(item.code)}">设为全局</button>`
               }
               <button type="button" class="btn danger small" data-action="unbind" data-code="${escapeHtml(item.code)}">解绑</button>
             </td>
@@ -170,8 +170,45 @@ function renderTournaments(data) {
       .join("");
   }
   activeHint.textContent = activeCode
-    ? `当前赛事：${activeCode}`
-    : "当前赛事：未设置（将使用配置中的默认简码或第一个已绑定赛事）";
+    ? `全局当前赛事：${activeCode}（TOP8，以及未单独指定的群）`
+    : "全局当前赛事：未设置（将使用配置中的默认简码或第一个已绑定赛事）";
+  renderGroupTournaments(data?.groupTournaments || [], items);
+}
+
+function renderGroupTournaments(groups, tournaments) {
+  const rows = document.getElementById("group-tournament-rows");
+  const select = document.getElementById("group-tournament-select");
+  if (!tournaments.length) {
+    select.innerHTML = '<option value="">暂无已绑定赛事</option>';
+    select.disabled = true;
+  } else {
+    select.disabled = false;
+    select.innerHTML = tournaments
+      .map(
+        (item) =>
+          `<option value="${escapeHtml(item.code)}">${escapeHtml(item.code)} — ${escapeHtml(item.name)}</option>`
+      )
+      .join("");
+  }
+  if (!groups.length) {
+    rows.innerHTML = '<tr><td colspan="3" class="empty">还没有群单独指定赛事</td></tr>';
+    return;
+  }
+  rows.innerHTML = groups
+    .map((item) => {
+      const label = item.valid
+        ? `${item.code} — ${item.name}`
+        : `${item.code}（已失效）`;
+      return `
+        <tr>
+          <td>${escapeHtml(item.groupId)}</td>
+          <td>${escapeHtml(label)}</td>
+          <td class="actions">
+            <button type="button" class="btn danger small" data-action="clear-group" data-group="${escapeHtml(item.groupId)}">取消指定</button>
+          </td>
+        </tr>`;
+    })
+    .join("");
 }
 
 function renderLinks(items) {
@@ -317,6 +354,31 @@ async function activateSelectedTournament() {
   await activateTournament(code);
 }
 
+async function setGroupTournament() {
+  const groupId = document.getElementById("group-tournament-id").value.trim();
+  const code = document.getElementById("group-tournament-select").value.trim();
+  if (!groupId) {
+    setStatus("请填写群号。", "err");
+    return;
+  }
+  if (!code) {
+    setStatus("请选择赛事。", "err");
+    return;
+  }
+  await bridge.apiPost("tournaments/groups", { group_id: groupId, code });
+  document.getElementById("group-tournament-id").value = "";
+  setStatus(`群 ${groupId} 已指定赛事 ${code}。`, "ok");
+  await loadTournaments();
+}
+
+async function clearGroupTournament(groupId) {
+  const confirmed = await confirmAction(`确定取消群 ${groupId} 的单独赛事吗？该群将改用全局当前赛事。`);
+  if (!confirmed) return;
+  await bridge.apiPost("tournaments/groups", { group_id: groupId, code: "" });
+  setStatus(`已取消群 ${groupId} 的单独赛事。`, "ok");
+  await loadTournaments();
+}
+
 async function unbindTournament(code) {
   const confirmed = await confirmAction(`确定解绑赛事「${code}」吗？`);
   if (!confirmed) return;
@@ -411,6 +473,18 @@ backupRows.addEventListener("click", async (event) => {
 document.getElementById("btn-set-active-tournament").addEventListener("click", () =>
   activateSelectedTournament().catch((e) => setStatus(e.message, "err"))
 );
+document.getElementById("btn-set-group-tournament").addEventListener("click", () =>
+  setGroupTournament().catch((e) => setStatus(e.message, "err"))
+);
+document.getElementById("group-tournament-rows").addEventListener("click", async (event) => {
+  const btn = event.target.closest("button[data-action='clear-group']");
+  if (!btn) return;
+  try {
+    await clearGroupTournament(btn.dataset.group);
+  } catch (error) {
+    setStatus(error.message || "操作失败。", "err");
+  }
+});
 document.getElementById("btn-refresh-tournaments").addEventListener("click", () =>
   loadTournaments().catch((e) => setStatus(e.message, "err"))
 );
